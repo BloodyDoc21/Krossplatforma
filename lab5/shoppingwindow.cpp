@@ -1,4 +1,5 @@
 #include "shoppingwindow.h"
+#include "listdelegate.h"
 
 #include <QDebug>
 #include <QHBoxLayout>
@@ -23,6 +24,7 @@ ShoppingWindow::ShoppingWindow(QWidget *parent)
     resize(520, 360);
 
     view_->setModel(model_);
+    view_->setItemDelegate(new ListDelegate(view_));
     view_->setSelectionMode(QAbstractItemView::SingleSelection);
     view_->setEditTriggers(QAbstractItemView::DoubleClicked);
     input_->setPlaceholderText(tr("Название покупки"));
