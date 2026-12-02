@@ -1,0 +1,16 @@
+/build*/
+/debug/
+/release/
+/Makefile*
+/.qmake.stash
+*.pro.user*
+*.user
+*.o
+moc_*
+qrc_*
+ui_*
+*.exe
+*.dll
+*.so
+*.dylib
+/sample_big.txt
