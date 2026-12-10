@@ -1,0 +1,11 @@
+/build*/
+/dist/
+*.user
+*.log
+*.log.[0-9]
+contacts.json
+Makefile*
+.qmake.stash
+moc_*
+*.o
+*.obj

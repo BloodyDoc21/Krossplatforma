@@ -1,0 +1,8 @@
+/build*/
+/dist/
+/AppDir/
+/env.bat
+*.user
+*.AppImage
+*.o
+*.obj

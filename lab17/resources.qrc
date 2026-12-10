@@ -1,0 +1,4 @@
+<RCC><qresource prefix="/">
+ <file>icons/app.svg</file>
+ <file>text/hotkeys.txt</file>
+</qresource></RCC>
