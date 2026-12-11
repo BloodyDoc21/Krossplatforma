@@ -1,7 +1,6 @@
 #include "database.h"
 #include <QSqlError>
 #include <QSqlQuery>
-#include <QUuid>
 
 namespace {
 const auto duplicatePhone = QStringLiteral("Этот телефон уже зарегистрирован");
@@ -93,11 +92,28 @@ bool demoBatch(QSqlDatabase &db, bool forceRollback, QString &message)
         message = db.lastError().text();
         return false;
     }
-    const auto prefix = QUuid::createUuid().toString(QUuid::Id128);
+    // Use a non-dialable demo prefix and continue after the last stored number.
+    QSqlQuery sequence(db);
+    if (!sequence.exec(QStringLiteral(
+            "SELECT COALESCE(MAX(CAST(substr(phone, 4) AS INTEGER)), 0) "
+            "FROM contacts WHERE length(phone) = 11 AND substr(phone, 1, 3) = '000' "
+            "AND phone NOT GLOB '*[^0-9]*'")) || !sequence.next()) {
+        message = sequence.lastError().text();
+        sequence.finish();
+        db.rollback();
+        return false;
+    }
+    const auto first = sequence.value(0).toLongLong() + 1;
+    sequence.finish();
+    if (first > 99999997) {
+        message = QStringLiteral("Не осталось свободных демонстрационных номеров.");
+        db.rollback();
+        return false;
+    }
     for (int i = 0; i < 3; ++i) {
         QString error;
         if (!insertContact(db, QString("Контакт %1").arg(i + 1),
-                           prefix + QString::number(forceRollback && i == 2 ? 0 : i),
+                           QStringLiteral("000%1").arg(first + (forceRollback && i == 2 ? 0 : i), 8, 10, QLatin1Char('0')),
                            "Тест", {}, error)) {
             const bool rolledBack = db.rollback();
             const int after = contactCount(db);
