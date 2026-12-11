@@ -92,12 +92,12 @@ bool demoBatch(QSqlDatabase &db, bool forceRollback, QString &message)
         message = db.lastError().text();
         return false;
     }
-    // Use a non-dialable demo prefix and continue after the last stored number.
+    // Keep the existing +700 demo series and continue after the last stored number.
     QSqlQuery sequence(db);
     if (!sequence.exec(QStringLiteral(
-            "SELECT COALESCE(MAX(CAST(substr(phone, 4) AS INTEGER)), 0) "
-            "FROM contacts WHERE length(phone) = 11 AND substr(phone, 1, 3) = '000' "
-            "AND phone NOT GLOB '*[^0-9]*'")) || !sequence.next()) {
+            "SELECT COALESCE(MAX(CAST(substr(phone, 5) AS INTEGER)), 0) "
+            "FROM contacts WHERE length(phone) = 12 AND substr(phone, 1, 4) = '+700' "
+            "AND substr(phone, 5) NOT GLOB '*[^0-9]*'")) || !sequence.next()) {
         message = sequence.lastError().text();
         sequence.finish();
         db.rollback();
@@ -113,7 +113,7 @@ bool demoBatch(QSqlDatabase &db, bool forceRollback, QString &message)
     for (int i = 0; i < 3; ++i) {
         QString error;
         if (!insertContact(db, QString("Контакт %1").arg(i + 1),
-                           QStringLiteral("000%1").arg(first + (forceRollback && i == 2 ? 0 : i), 8, 10, QLatin1Char('0')),
+                           QStringLiteral("+700%1").arg(first + (forceRollback && i == 2 ? 0 : i), 8, 10, QLatin1Char('0')),
                            "Тест", {}, error)) {
             const bool rolledBack = db.rollback();
             const int after = contactCount(db);
