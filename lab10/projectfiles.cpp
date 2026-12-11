@@ -4,12 +4,15 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTextStream>
 
 static constexpr quint32 magic = 0x464d4431;
 static constexpr quint16 version = 1;
+static constexpr qsizetype maxItems = 10000;
+static constexpr qint64 maxFileSize = 8 * 1024 * 1024;
 
 QString ProjectFiles::storePath()
 {
@@ -20,6 +23,10 @@ QString ProjectFiles::storePath()
 // QSaveFile заменяет старый файл только после успешной записи.
 bool ProjectFiles::save(const QString &path, const QStringList &items, QString &error)
 {
+    if (items.size() > maxItems || items.contains(QString())) {
+        error = "Недопустимый список путей.";
+        return false;
+    }
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         error = file.errorString();
@@ -27,7 +34,7 @@ bool ProjectFiles::save(const QString &path, const QStringList &items, QString &
     }
     const auto ext = QFileInfo(path).suffix().toLower();
     bool success;
-    if (ext == "fmd") {
+    if (ext == "bin" || ext == "fmd") {
         QDataStream out(&file);
         out.setVersion(QDataStream::Qt_6_0);
         out << magic << version << quint32(items.size());
@@ -37,14 +44,21 @@ bool ProjectFiles::save(const QString &path, const QStringList &items, QString &
     } else if (ext == "txt") {
         QTextStream out(&file);
         out.setEncoding(QStringConverter::Utf8);
-        out << "FILE-MANAGER\t1\n";
-        for (int i = 0; i < items.size(); ++i)
-            out << (i + 1) << '\t' << items.at(i) << '\n';
+        out << "FILE-MANAGER\t2\n";
+        for (int i = 0; i < items.size(); ++i) {
+            QString escaped = items.at(i);
+            escaped.replace(u'\\', "\\\\").replace(u'\n', "\\n").replace(u'\r', "\\r");
+            out << (i + 1) << '\t' << escaped << '\n';
+        }
         out.flush();
         success = out.status() == QTextStream::Ok;
     } else {
-        const auto data = QJsonDocument(QJsonArray::fromStringList(items)).toJson();
+        const auto data = QJsonDocument(QJsonObject{{"version", 1}, {"paths", QJsonArray::fromStringList(items)}}).toJson();
         success = file.write(data) == data.size();
+    }
+    if (file.pos() > maxFileSize) {
+        error = "Файл проекта слишком большой.";
+        return false;
     }
     if (!success || !file.commit()) {
         error = file.errorString();
@@ -60,19 +74,19 @@ bool ProjectFiles::load(const QString &path, QStringList &items, QString &error)
         error = file.errorString();
         return false;
     }
-    if (file.size() > 8 * 1024 * 1024) {
+    if (file.size() > maxFileSize) {
         error = "Файл проекта слишком большой.";
         return false;
     }
     QStringList loaded;
     const auto ext = QFileInfo(path).suffix().toLower();
-    if (ext == "fmd") {
+    if (ext == "bin" || ext == "fmd") {
         QDataStream in(&file);
         in.setVersion(QDataStream::Qt_6_0);
         quint32 header = 0, count = 0;
         quint16 format = 0;
         in >> header >> format >> count;
-        if (header != magic || format != version || count > 10000) {
+        if (header != magic || format != version || count > maxItems) {
             error = "Некорректный заголовок FMD.";
             return false;
         }
@@ -88,7 +102,9 @@ bool ProjectFiles::load(const QString &path, QStringList &items, QString &error)
     } else if (ext == "txt") {
         QTextStream in(&file);
         in.setEncoding(QStringConverter::Utf8);
-        if (in.readLine() != "FILE-MANAGER\t1") {
+        const auto header = in.readLine();
+        const bool escaped = header == "FILE-MANAGER\t2";
+        if (!escaped && header != "FILE-MANAGER\t1") {
             error = "Некорректный заголовок TXT.";
             return false;
         }
@@ -99,22 +115,57 @@ bool ProjectFiles::load(const QString &path, QStringList &items, QString &error)
                 error = "Строка TXT не содержит пути.";
                 return false;
             }
-            loaded.append(line.sliced(tab + 1));
+            const auto payload = line.sliced(tab + 1);
+            if (!escaped) {
+                loaded.append(payload);
+                continue;
+            }
+            QString path;
+            for (qsizetype i = 0; i < payload.size(); ++i) {
+                const auto ch = payload.at(i);
+                if (ch != u'\\') {
+                    path.append(ch);
+                    continue;
+                }
+                if (++i == payload.size()) {
+                    error = "Повреждённое экранирование TXT.";
+                    return false;
+                }
+                const auto token = payload.at(i);
+                if (token == u'n') path.append(u'\n');
+                else if (token == u'r') path.append(u'\r');
+                else if (token == u'\\') path.append(u'\\');
+                else {
+                    error = "Повреждённое экранирование TXT.";
+                    return false;
+                }
+            }
+            loaded.append(path);
         }
     } else {
         QJsonParseError parse;
         const auto doc = QJsonDocument::fromJson(file.readAll(), &parse);
-        if (!doc.isArray()) {
-            error = parse.error == QJsonParseError::NoError ? "Ожидается массив." : parse.errorString();
+        QJsonArray paths;
+        const auto object = doc.object();
+        if (doc.isArray()) // Старые файлы без поля версии.
+            paths = doc.array();
+        else if (object.value("version").toDouble() == 1 && object.value("paths").isArray())
+            paths = object.value("paths").toArray();
+        else {
+            error = parse.error != QJsonParseError::NoError ? parse.errorString() : "Неизвестный формат JSON.";
             return false;
         }
-        for (const auto value : doc.array()) {
+        for (const auto value : paths) {
             if (!value.isString()) {
                 error = "Ожидается список путей.";
                 return false;
             }
             loaded.append(value.toString());
         }
+    }
+    if (loaded.size() > maxItems || loaded.contains(QString())) {
+        error = "Недопустимый список путей.";
+        return false;
     }
     items = loaded;
     return true;
