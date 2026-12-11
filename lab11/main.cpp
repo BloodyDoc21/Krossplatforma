@@ -13,6 +13,7 @@ public:
         model_->setHeaderData(1, Qt::Horizontal, "Имя");
         model_->setHeaderData(2, Qt::Horizontal, "Телефон");
         model_->setHeaderData(3, Qt::Horizontal, "Группа");
+        model_->setHeaderData(4, Qt::Horizontal, "Эл. почта");
         model_->select();
         table_->setModel(model_);
         table_->setColumnHidden(0, true);
@@ -24,6 +25,10 @@ public:
         filters->addWidget(group_);
         search_->setPlaceholderText("Часть имени");
         group_->addItems({"Все группы", "Друзья", "Работа", "Семья", "Тест"});
+        auto *location = new QLabel(QString("База: %1").arg(db_.databaseName()));
+        location->setTextFormat(Qt::PlainText);
+        location->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        root->addWidget(location);
         root->addLayout(filters);
         root->addWidget(table_, 1);
         log_->setReadOnly(true);
@@ -122,10 +127,13 @@ private:
         auto *form = new QFormLayout(&dialog);
         auto *name = new QLineEdit;
         auto *phone = new QLineEdit;
+        auto *email = new QLineEdit;
+        email->setPlaceholderText("Необязательно");
         auto *group = new QComboBox;
         group->addItems({"Друзья", "Работа", "Семья", "Тест"});
         form->addRow("Имя", name);
         form->addRow("Телефон", phone);
+        form->addRow("Эл. почта", email);
         form->addRow("Группа", group);
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         form->addRow(buttons);
@@ -134,7 +142,7 @@ private:
             const auto title = name->text().trimmed(), number = phone->text().trimmed();
             if (title.isEmpty() || number.isEmpty()) { error("Заполните имя и телефон."); return; }
             QString message;
-            if (!insertContact(db_, title, number, group->currentText(), message)) {
+            if (!insertContact(db_, title, number, group->currentText(), email->text().trimmed(), message)) {
                 error(message);
                 return;
             }
@@ -155,6 +163,7 @@ private:
             error(message);
         } else {
             log("[EDIT] правки сохранены");
+            filter();
         }
         refreshEnabled();
     }
